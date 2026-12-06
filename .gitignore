@@ -1,0 +1,31 @@
+# .NET / Visual Studio
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+TestResults/
+*.trx
+*.coverage
+*.coveragexml
+BenchmarkDotNet.Artifacts/
+publish/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Bundled external CLI executables in tools/ (populated locally on Windows)
+tools/**/*.exe
+tools/**/*.dll
+tools/**/*.pl
+tools/exiftool*
+tools/ffmpeg*
+tools/qpdf*
+!tools/README.md
+!tools/setup-tools.ps1

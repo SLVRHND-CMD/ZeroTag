@@ -1,0 +1,1010 @@
+<Window x:Class="ZeroTag.App.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:ZeroTag.App.Controls"
+        Title="ZeroTag — Local AI &amp; Metadata Sanitizer"
+        Width="1320"
+        Height="820"
+        MinWidth="980"
+        MinHeight="640"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource WindowBgBrush}"
+        Foreground="{StaticResource TextPrimaryBrush}"
+        FontFamily="{StaticResource UiFontFamily}"
+        AllowDrop="True"
+        PreviewDragEnter="Window_PreviewDragEnter"
+        PreviewDragOver="Window_PreviewDragOver"
+        PreviewDragLeave="Window_PreviewDragLeave"
+        PreviewDrop="Window_PreviewDrop">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- ROW 0: TOP HEADER BAR -->
+        <Border Grid.Row="0"
+                Background="{StaticResource SurfaceBgBrush}"
+                BorderBrush="{StaticResource BorderHairlineBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="20,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Brand Identity -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="30" Height="30" CornerRadius="8" Background="#252529" BorderBrush="#38383E" BorderThickness="1" Margin="0,0,10,0">
+                        <Path Data="M 8,9 L 21,9 L 9,21 L 22,21"
+                              Stroke="{StaticResource TextPrimaryBrush}"
+                              StrokeThickness="2"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round"
+                              StrokeLineJoin="Round" />
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="ZeroTag" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
+                        <TextBlock Text="Offline · Local only" FontSize="11" Foreground="{StaticResource TextMutedBrush}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Centered Cleaning Mode Segmented Switcher -->
+                <Border Grid.Column="1"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Background="#141416"
+                        BorderBrush="{StaticResource BorderHairlineBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="4">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton Content="Lossless Scrub"
+                                     GroupName="CleaningMode"
+                                     Style="{StaticResource SegmentedRadioStyle}"
+                                     IsChecked="{Binding SelectedMode, Converter={StaticResource EqualityConverter}, ConverterParameter=LosslessScrub}"
+                                     ToolTip="Strips EXIF, GPS, XMP, IPTC, C2PA/JUMBF, AI prompt chunks &amp; container tags without re-encoding while preserving ICC profiles &amp; orientation." />
+                        <RadioButton Content="Structural Deep Clean"
+                                     GroupName="CleaningMode"
+                                     Style="{StaticResource SegmentedRadioStyle}"
+                                     IsChecked="{Binding SelectedMode, Converter={StaticResource EqualityConverter}, ConverterParameter=StructuralDeepClean}"
+                                     ToolTip="Lossless Scrub + flattens PDF save history (qpdf), strips Office comments/tracked changes/rsids/Unicode watermarks, and removes Windows NTFS ADS streams." />
+                        <RadioButton Content="Nuclear Rebuild"
+                                     GroupName="CleaningMode"
+                                     Style="{StaticResource SegmentedRadioStyle}"
+                                     IsChecked="{Binding SelectedMode, Converter={StaticResource EqualityConverter}, ConverterParameter=NuclearRebuild}"
+                                     ToolTip="Re-encodes images from raw pixel buffers via SkiaSharp (lossy recompression; destroys all metadata, ICC profiles &amp; trailing bytes)." />
+                    </StackPanel>
+                </Border>
+
+                <!-- Tool Status Pills & Clear -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ItemsControl ItemsSource="{Binding ToolStatuses}" VerticalAlignment="Center" Margin="0,0,10,0">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="#141416"
+                                        BorderBrush="{StaticResource BorderHairlineBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="7"
+                                        Padding="9,4"
+                                        Margin="4,0">
+                                    <Border.ToolTip>
+                                        <ToolTip Background="#202024" Foreground="#F4F4F5" BorderBrush="#38383E">
+                                            <StackPanel MaxWidth="320">
+                                                <TextBlock FontWeight="SemiBold" Text="{Binding ToolName}" />
+                                                <TextBlock Text="{Binding ResolvedPath}"
+                                                           Visibility="{Binding IsAvailable, Converter={StaticResource BoolToVisConverter}}"
+                                                           Foreground="#A1A1AA" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                                <TextBlock Text="{Binding MissingImpact}"
+                                                           Visibility="{Binding IsAvailable, Converter={StaticResource InverseBoolToVisConverter}}"
+                                                           Foreground="#FBBF24" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                                <TextBlock Text="{Binding SetupHint}"
+                                                           Visibility="{Binding IsAvailable, Converter={StaticResource InverseBoolToVisConverter}}"
+                                                           Foreground="#A1A1AA" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                            </StackPanel>
+                                        </ToolTip>
+                                    </Border.ToolTip>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Ellipse Width="7" Height="7" Margin="0,0,6,0">
+                                            <Ellipse.Style>
+                                                <Style TargetType="Ellipse">
+                                                    <Setter Property="Fill" Value="{StaticResource WarningTextBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsAvailable}" Value="True">
+                                                            <Setter Property="Fill" Value="{StaticResource SuccessTextBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Ellipse.Style>
+                                        </Ellipse>
+                                        <TextBlock Text="{Binding ToolName}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <Button Content="About"
+                            Command="{Binding ToggleAboutCommand}"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Padding="12,5"
+                            Margin="0,0,6,0" />
+
+                    <Button Content="Clear"
+                            Command="{Binding ClearQueueCommand}"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Padding="12,5"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ROW 1: OUTPUT DESTINATION BAR + WARNINGS -->
+        <StackPanel Grid.Row="1">
+            <Border Background="#17171A"
+                    BorderBrush="{StaticResource BorderHairlineBrush}"
+                    BorderThickness="0,0,0,1"
+                    Padding="20,9">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Destination Toggle -->
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                        <TextBlock Text="Output" FontSize="12" FontWeight="Medium" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <Border Background="#141416" BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="1" CornerRadius="8" Padding="3">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton Content="Cleaned/ subfolder"
+                                             GroupName="OutputMode"
+                                             Style="{StaticResource SegmentedRadioStyle}"
+                                             Padding="10,4"
+                                             IsChecked="{Binding OutputDestinationMode, Converter={StaticResource EqualityConverter}, ConverterParameter=CleanedSubfolder}" />
+                                <RadioButton Content="Custom folder"
+                                             GroupName="OutputMode"
+                                             Style="{StaticResource SegmentedRadioStyle}"
+                                             Padding="10,4"
+                                             IsChecked="{Binding OutputDestinationMode, Converter={StaticResource EqualityConverter}, ConverterParameter=CustomFolder}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Custom Folder Path Box + Controls -->
+                    <Grid Grid.Column="1" VerticalAlignment="Center" Margin="0,0,14,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBox Grid.Column="0"
+                                 Style="{StaticResource DarkTextBoxStyle}"
+                                 FontFamily="{StaticResource MonoFontFamily}"
+                                 Text="{Binding CustomOutputDirectory, UpdateSourceTrigger=PropertyChanged}"
+                                 Visibility="{Binding IsCustomOutputMode, Converter={StaticResource BoolToVisConverter}}" />
+
+                        <Border Grid.Column="0"
+                                Background="#141416"
+                                BorderBrush="{StaticResource BorderHairlineBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="10,6"
+                                Visibility="{Binding IsCustomOutputMode, Converter={StaticResource InverseBoolToVisConverter}}">
+                            <TextBlock Text="{Binding OutputDestinationPreview}"
+                                       FontFamily="{StaticResource MonoFontFamily}"
+                                       FontSize="12"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </Border>
+
+                        <Button Grid.Column="1"
+                                Content="Browse..."
+                                Command="{Binding ChooseOutputFolderCommand}"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Padding="12,5"
+                                Margin="8,0,0,0" />
+
+                        <Button Grid.Column="2"
+                                Content="Open"
+                                Command="{Binding OpenCustomOutputFolderCommand}"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Padding="10,5"
+                                Margin="6,0,0,0"
+                                Visibility="{Binding IsCustomOutputMode, Converter={StaticResource BoolToVisConverter}}" />
+
+                        <CheckBox Grid.Column="3"
+                                  Content="Keep folder structure"
+                                  Style="{StaticResource DarkCheckBoxStyle}"
+                                  IsChecked="{Binding PreserveFolderStructure}"
+                                  IsEnabled="{Binding IsCustomOutputMode}"
+                                  Margin="14,0,0,0" />
+                    </Grid>
+
+                    <!-- Safety Invariant Note -->
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="6" Height="6" Fill="{StaticResource SuccessTextBrush}" Margin="0,0,6,0" />
+                        <TextBlock Text="Originals untouched" FontSize="12" Foreground="{StaticResource TextMutedBrush}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Output Folder Validation Notice -->
+            <Border Background="{StaticResource ErrorBgBrush}"
+                    BorderBrush="{StaticResource ErrorBorderBrush}"
+                    BorderThickness="0,0,0,1"
+                    Padding="20,7"
+                    Visibility="{Binding OutputValidationMessage, Converter={StaticResource NullToVisConverter}}">
+                <TextBlock Text="{Binding OutputValidationMessage}"
+                           FontSize="12"
+                           Foreground="{StaticResource ErrorTextBrush}" />
+            </Border>
+
+            <!-- Nuclear Rebuild Warning Banner -->
+            <Border Background="{StaticResource WarningBgBrush}"
+                    BorderBrush="{StaticResource WarningBorderBrush}"
+                    BorderThickness="0,0,0,1"
+                    Padding="20,7"
+                    Visibility="{Binding IsNuclearMode, Converter={StaticResource BoolToVisConverter}}">
+                <TextBlock FontSize="12" Foreground="{StaticResource WarningTextBrush}" TextWrapping="Wrap">
+                    Nuclear Rebuild decodes and re-encodes images from raw pixels — lossy recompression applies to JPEG/WebP and ICC color profiles are removed to eliminate unknown chunks and trailing bytes.
+                </TextBlock>
+            </Border>
+        </StackPanel>
+
+        <!-- ROW 2: MAIN 3-COLUMN WORKSPACE (DROPZONE | QUEUE | INSPECTOR) -->
+        <Grid Grid.Row="2" Margin="20,16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="340" MinWidth="260" />
+                <ColumnDefinition Width="14" />
+                <ColumnDefinition Width="1.05*" MinWidth="300" />
+                <ColumnDefinition Width="14" />
+                <ColumnDefinition Width="1.15*" MinWidth="320" />
+            </Grid.ColumnDefinitions>
+
+            <!-- COLUMN 0: DIAGONAL-HATCHED DASHED DROPZONE (Untitled UI Signature) -->
+            <Grid Grid.Column="0">
+                <Border CornerRadius="14" Background="{StaticResource DiagonalHatchBrush}" ClipToBounds="True">
+                    <Grid>
+                        <!-- Soft Indigo Drag-Over Glow -->
+                        <Border Background="{StaticResource DragHoverGlowBrush}"
+                                Visibility="{Binding IsDragOver, Converter={StaticResource BoolToVisConverter}}" />
+
+                        <!-- Dashed Outer Stroke -->
+                        <Rectangle RadiusX="14" RadiusY="14" StrokeThickness="1.5" StrokeDashArray="5 4" IsHitTestVisible="False">
+                            <Rectangle.Style>
+                                <Style TargetType="Rectangle">
+                                    <Setter Property="Stroke" Value="#38383E" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsDragOver}" Value="True">
+                                            <Setter Property="Stroke" Value="{StaticResource DragAccentBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Rectangle.Style>
+                        </Rectangle>
+
+                        <!-- Centered Drop Prompt & Browse Controls -->
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24">
+                            <!-- Minimalist Folder Glyph -->
+                            <Border Width="52" Height="42" HorizontalAlignment="Center" Margin="0,0,0,16">
+                                <Path Data="M 4,8 C 4,5.8 5.8,4 8,4 L 18,4 L 22,8 L 44,8 C 46.2,8 48,9.8 48,12 L 48,34 C 48,36.2 46.2,38 44,38 L 8,38 C 5.8,38 4,36.2 4,34 Z"
+                                      Fill="#323237"
+                                      Stroke="#45454C"
+                                      StrokeThickness="1"
+                                      Stretch="Uniform" />
+                            </Border>
+
+                            <TextBlock Text="Drag and drop files or folders to clean"
+                                       FontSize="14.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                       TextAlignment="Center"
+                                       TextWrapping="Wrap" />
+
+                            <TextBlock Margin="0,6,0,18"
+                                       FontSize="12"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       TextAlignment="Center"
+                                       TextWrapping="Wrap"
+                                       Text="or, click to browse · images, PDFs, Office, media &amp; text" />
+
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <Button Content="Select files"
+                                        Command="{Binding BrowseFilesCommand}"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Margin="0,0,8,0"
+                                        IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}" />
+                                <Button Content="Select folder"
+                                        Command="{Binding BrowseFolderCommand}"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}" />
+                            </StackPanel>
+
+                            <Border Margin="0,18,0,0"
+                                    Padding="12,6"
+                                    CornerRadius="8"
+                                    Background="#2A2B48"
+                                    BorderBrush="{StaticResource DragAccentBrush}"
+                                    BorderThickness="1"
+                                    HorizontalAlignment="Center"
+                                    Visibility="{Binding IsDragOver, Converter={StaticResource BoolToVisConverter}}">
+                                <TextBlock Text="Release to scan files locally" FontSize="12" FontWeight="Medium" Foreground="#E0E7FF" />
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <GridSplitter Grid.Column="1" Width="14" HorizontalAlignment="Stretch" Background="Transparent" ShowsPreview="False" />
+
+            <!-- COLUMN 2: FILE QUEUE -->
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- Queue Header & Filter Chips -->
+                <Grid Grid.Row="0" Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0"
+                               Text="Queue"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource TextPrimaryBrush}"
+                               VerticalAlignment="Center" />
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                        <RadioButton Content="All" GroupName="QueueFilter" Style="{StaticResource FilterChipRadioStyle}"
+                                     IsChecked="{Binding ActiveQueueFilter, Converter={StaticResource EqualityConverter}, ConverterParameter=All}" />
+                        <RadioButton Content="AI Traces" GroupName="QueueFilter" Style="{StaticResource FilterChipRadioStyle}"
+                                     IsChecked="{Binding ActiveQueueFilter, Converter={StaticResource EqualityConverter}, ConverterParameter=AiTraces}" />
+                        <RadioButton Content="Pending" GroupName="QueueFilter" Style="{StaticResource FilterChipRadioStyle}"
+                                     IsChecked="{Binding ActiveQueueFilter, Converter={StaticResource EqualityConverter}, ConverterParameter=Pending}" />
+                        <RadioButton Content="Clean" GroupName="QueueFilter" Style="{StaticResource FilterChipRadioStyle}"
+                                     IsChecked="{Binding ActiveQueueFilter, Converter={StaticResource EqualityConverter}, ConverterParameter=Clean}" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- Empty Queue Hint -->
+                <Border Grid.Row="1"
+                        Background="{StaticResource InspectorBgBrush}"
+                        BorderBrush="{StaticResource BorderHairlineBrush}"
+                        BorderThickness="1"
+                        CornerRadius="12"
+                        Visibility="{Binding HasQueuedFiles, Converter={StaticResource InverseBoolToVisConverter}}">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24">
+                        <TextBlock Text="No files queued yet"
+                                   FontSize="13.5"
+                                   FontWeight="Medium"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   HorizontalAlignment="Center" />
+                        <TextBlock Text="Drop photos, PDFs, Office documents, videos, or text files on the left to begin."
+                                   FontSize="12"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   TextAlignment="Center"
+                                   TextWrapping="Wrap"
+                                   MaxWidth="260"
+                                   Margin="0,6,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Individual Rounded File Cards -->
+                <ListBox Grid.Row="1"
+                         ItemsSource="{Binding FilteredFiles}"
+                         SelectedItem="{Binding SelectedFile}"
+                         ItemContainerStyle="{StaticResource QueueListBoxItemStyle}"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         Visibility="{Binding HasQueuedFiles, Converter={StaticResource BoolToVisConverter}}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Paperclip Attachment Icon -->
+                                <Path Grid.Column="0"
+                                      Data="M 13.5,6.5 L 7,13 C 5.6,14.4 5.6,16.6 7,18 C 8.4,19.4 10.6,19.4 12,18 L 19.5,10.5 C 21.7,8.3 21.7,4.7 19.5,2.5 C 17.3,0.3 13.7,0.3 11.5,2.5 L 4,10 C 1.1,12.9 1.1,17.6 4,20.5"
+                                      Stroke="{StaticResource TextMutedBrush}"
+                                      StrokeThickness="1.6"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      Width="16"
+                                      Height="16"
+                                      Stretch="Uniform"
+                                      VerticalAlignment="Top"
+                                      Margin="0,3,11,0" />
+
+                                <!-- Filename, Subfolder & Risk Badges -->
+                                <StackPanel Grid.Column="1" Margin="0,0,10,0">
+                                    <TextBlock Text="{Binding FileName}"
+                                               FontSize="13"
+                                               FontWeight="Medium"
+                                               Foreground="{StaticResource TextPrimaryBrush}"
+                                               TextTrimming="CharacterEllipsis" />
+
+                                    <TextBlock Text="{Binding LocationSubtitle}"
+                                               FontSize="11"
+                                               Foreground="{StaticResource TextMutedBrush}"
+                                               TextTrimming="CharacterEllipsis"
+                                               Margin="0,1,0,0" />
+
+                                    <ItemsControl ItemsSource="{Binding RiskBadges}" Margin="0,6,0,0">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{Binding Converter={StaticResource RiskBackgroundConverter}}"
+                                                        CornerRadius="5"
+                                                        Padding="6,2"
+                                                        Margin="0,0,5,3">
+                                                    <TextBlock Text="{Binding Converter={StaticResource RiskLabelConverter}}"
+                                                               Foreground="{Binding Converter={StaticResource RiskBrushConverter}}"
+                                                               FontSize="10.5"
+                                                               FontWeight="SemiBold" />
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+
+                                <!-- Status / Progress Ring / Size / Remove X -->
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <!-- Active Circular Progress Ring -->
+                                    <StackPanel Orientation="Horizontal"
+                                                VerticalAlignment="Center"
+                                                Margin="0,0,10,0"
+                                                Visibility="{Binding ShowProgressRing, Converter={StaticResource BoolToVisConverter}}">
+                                        <TextBlock Text="{Binding ProgressPercent, StringFormat={}{0:0}%}"
+                                                   FontSize="11.5"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,6,0" />
+                                        <controls:CircularProgressRing Width="16" Height="16" Progress="{Binding ProgressPercent}" />
+                                    </StackPanel>
+
+                                    <!-- Verified Clean Indicator -->
+                                    <StackPanel Orientation="Horizontal"
+                                                VerticalAlignment="Center"
+                                                Margin="0,0,10,0"
+                                                Visibility="{Binding IsClean, Converter={StaticResource BoolToVisConverter}}">
+                                        <Ellipse Width="6" Height="6" Fill="{StaticResource SuccessTextBrush}" Margin="0,0,5,0" />
+                                        <TextBlock Text="Clean" FontSize="11.5" Foreground="{StaticResource SuccessTextBrush}" />
+                                    </StackPanel>
+
+                                    <!-- Residual Warning Pill -->
+                                    <Border Background="{StaticResource WarningBgBrush}"
+                                            CornerRadius="5"
+                                            Padding="6,2"
+                                            Margin="0,0,10,0"
+                                            Visibility="{Binding HasResidualWarning, Converter={StaticResource BoolToVisConverter}}">
+                                        <TextBlock Text="Check Diff" FontSize="11" Foreground="{StaticResource WarningTextBrush}" />
+                                    </Border>
+
+                                    <!-- Crimson Error Pill -->
+                                    <Border Background="{StaticResource ErrorBgBrush}"
+                                            CornerRadius="5"
+                                            Padding="6,2"
+                                            Margin="0,0,10,0"
+                                            ToolTip="{Binding ErrorMessage}"
+                                            Visibility="{Binding HasError, Converter={StaticResource BoolToVisConverter}}">
+                                        <TextBlock Text="! Failed" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource ErrorTextBrush}" />
+                                    </Border>
+
+                                    <TextBlock Text="{Binding SizeBytes, Converter={StaticResource FileSizeConverter}}"
+                                               FontSize="12"
+                                               Foreground="{StaticResource TextMutedBrush}"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,6,0" />
+
+                                    <Button Content="×"
+                                            FontSize="15"
+                                            Style="{StaticResource IconButtonStyle}"
+                                            Command="{Binding DataContext.RemoveFileCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}"
+                                            ToolTip="Remove from queue" />
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Grid>
+
+            <GridSplitter Grid.Column="3" Width="14" HorizontalAlignment="Stretch" Background="Transparent" ShowsPreview="False" />
+
+            <!-- COLUMN 4: METADATA & BEFORE/AFTER DIFF INSPECTOR -->
+            <Border Grid.Column="4"
+                    Background="{StaticResource InspectorBgBrush}"
+                    BorderBrush="{StaticResource BorderHairlineBrush}"
+                    BorderThickness="1"
+                    CornerRadius="12"
+                    Padding="18,16">
+                <Grid>
+                    <!-- Empty Inspector Prompt -->
+                    <StackPanel VerticalAlignment="Center"
+                                HorizontalAlignment="Center"
+                                Visibility="{Binding Inspector.HasSelectedFile, Converter={StaticResource InverseBoolToVisConverter}}">
+                        <TextBlock Text="Metadata Inspector"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   HorizontalAlignment="Center" />
+                        <TextBlock Text="Select any queued file to view detected AI provenance, EXIF/XMP fields, hidden revisions, and Before / After verification diffs."
+                                   FontSize="12"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   TextAlignment="Center"
+                                   TextWrapping="Wrap"
+                                   MaxWidth="280"
+                                   Margin="0,6,0,0" />
+                    </StackPanel>
+
+                    <!-- Active Inspector -->
+                    <Grid Visibility="{Binding Inspector.HasSelectedFile, Converter={StaticResource BoolToVisConverter}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- File Header & Output Path -->
+                        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="{Binding Inspector.SelectedFile.FileName}"
+                                           FontSize="15"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <Border Grid.Column="1"
+                                        Background="{StaticResource ControlBgBrush}"
+                                        CornerRadius="6"
+                                        Padding="8,2"
+                                        Margin="8,0,0,0">
+                                    <TextBlock Text="{Binding Inspector.SelectedFile.CategoryLabel}"
+                                               FontSize="11"
+                                               Foreground="{StaticResource TextSecondaryBrush}" />
+                                </Border>
+                            </Grid>
+
+                            <TextBlock Text="{Binding Inspector.SelectedFile.File.FullPath}"
+                                       FontFamily="{StaticResource MonoFontFamily}"
+                                       FontSize="11"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       TextTrimming="CharacterEllipsis"
+                                       Margin="0,3,0,0" />
+
+                            <Grid Margin="0,6,0,0" Visibility="{Binding Inspector.HasOutputPath, Converter={StaticResource BoolToVisConverter}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="{Binding Inspector.SelectedFile.OutputPath, StringFormat=Output: {0}}"
+                                           FontFamily="{StaticResource MonoFontFamily}"
+                                           FontSize="11"
+                                           Foreground="{StaticResource SuccessTextBrush}"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center" />
+                                <Button Grid.Column="1"
+                                        Content="Open folder"
+                                        Command="{Binding Inspector.OpenOutputLocationCommand}"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="8,3"
+                                        FontSize="11"
+                                        Margin="8,0,0,0" />
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- Verification Summary Strip -->
+                        <Border Grid.Row="1" CornerRadius="8" BorderThickness="1" Padding="11,8" Margin="0,0,0,10">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="{StaticResource RowCardBgBrush}" />
+                                    <Setter Property="BorderBrush" Value="{StaticResource BorderHairlineBrush}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Inspector.IsVerifiedCleanBanner}" Value="True">
+                                            <Setter Property="Background" Value="{StaticResource SuccessBgBrush}" />
+                                            <Setter Property="BorderBrush" Value="{StaticResource SuccessBorderBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Inspector.HasResidualWarningBanner}" Value="True">
+                                            <Setter Property="Background" Value="{StaticResource WarningBgBrush}" />
+                                            <Setter Property="BorderBrush" Value="{StaticResource WarningBorderBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Inspector.HasErrorBanner}" Value="True">
+                                            <Setter Property="Background" Value="{StaticResource ErrorBgBrush}" />
+                                            <Setter Property="BorderBrush" Value="{StaticResource ErrorBorderBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel>
+                                <TextBlock Text="{Binding Inspector.VerificationBannerTitle}" FontSize="12.5" FontWeight="SemiBold">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Inspector.IsVerifiedCleanBanner}" Value="True">
+                                                    <Setter Property="Foreground" Value="{StaticResource SuccessTextBrush}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Inspector.HasResidualWarningBanner}" Value="True">
+                                                    <Setter Property="Foreground" Value="{StaticResource WarningTextBrush}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Inspector.HasErrorBanner}" Value="True">
+                                                    <Setter Property="Foreground" Value="{StaticResource ErrorTextBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock Text="{Binding Inspector.VerificationBannerSubtitle}"
+                                           FontSize="11.5"
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Underline Tabs + Filter Box -->
+                        <Grid Grid.Row="2" Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.ColumnSpan="2" BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="0,0,0,1" VerticalAlignment="Bottom" />
+
+                            <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                <RadioButton Style="{StaticResource UnderlineTabStyle}"
+                                             GroupName="InspectorTabs"
+                                             IsChecked="{Binding Inspector.ActiveTab, Converter={StaticResource EqualityConverter}, ConverterParameter=Detected}"
+                                             Content="{Binding Inspector.DetectedCount, StringFormat=Detected ({0})}" />
+                                <RadioButton Style="{StaticResource UnderlineTabStyle}"
+                                             GroupName="InspectorTabs"
+                                             IsChecked="{Binding Inspector.ActiveTab, Converter={StaticResource EqualityConverter}, ConverterParameter=BeforeAfterDiff}"
+                                             IsEnabled="{Binding Inspector.HasDiff}"
+                                             Content="{Binding Inspector.DiffCount, StringFormat=Before / After Diff ({0})}" />
+                            </StackPanel>
+
+                            <TextBox Grid.Column="1"
+                                     Style="{StaticResource DarkTextBoxStyle}"
+                                     Text="{Binding Inspector.FilterText, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="Filter metadata fields or diff keys"
+                                     MaxWidth="170"
+                                     HorizontalAlignment="Right"
+                                     Width="150"
+                                     Margin="8,0,0,4" />
+                        </Grid>
+
+                        <!-- Actions Summary (in Diff tab) -->
+                        <ItemsControl Grid.Row="3"
+                                      ItemsSource="{Binding Inspector.ActionsPerformed}"
+                                      Margin="0,0,0,8"
+                                      Visibility="{Binding Inspector.IsDiffTab, Converter={StaticResource BoolToVisConverter}}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding StringFormat=• {0}}"
+                                               FontSize="11.5"
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               TextWrapping="Wrap"
+                                               Margin="0,0,0,3" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <!-- Scrollable Tab Content -->
+                        <ScrollViewer Grid.Row="4" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <Grid>
+                                <!-- Detected Metadata List -->
+                                <StackPanel Visibility="{Binding Inspector.IsDetectedTab, Converter={StaticResource BoolToVisConverter}}">
+                                    <TextBlock Text="No embedded metadata fields detected in this file."
+                                               FontSize="12"
+                                               Foreground="{StaticResource TextMutedBrush}"
+                                               Margin="4,12,0,0"
+                                               Visibility="{Binding Inspector.FilteredBeforeFields.Count, Converter={StaticResource ZeroIntToVisConverter}}" />
+
+                                    <ItemsControl ItemsSource="{Binding Inspector.FilteredBeforeFields}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="#202024"
+                                                        BorderBrush="#2C2C31"
+                                                        BorderThickness="1"
+                                                        CornerRadius="8"
+                                                        Padding="10,7"
+                                                        Margin="0,0,0,6">
+                                                    <Grid>
+                                                        <Grid.RowDefinitions>
+                                                            <RowDefinition Height="Auto" />
+                                                            <RowDefinition Height="Auto" />
+                                                        </Grid.RowDefinitions>
+                                                        <Grid Grid.Row="0">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock Grid.Column="0"
+                                                                       FontFamily="{StaticResource MonoFontFamily}"
+                                                                       FontSize="11.5"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                                                       TextTrimming="CharacterEllipsis">
+                                                                <Run Text="{Binding Group, Mode=OneWay}" /><Run Text=":" /><Run Text="{Binding Key, Mode=OneWay}" />
+                                                            </TextBlock>
+                                                            <Border Grid.Column="1"
+                                                                    Background="{Binding Category, Converter={StaticResource RiskBackgroundConverter}}"
+                                                                    CornerRadius="4"
+                                                                    Padding="6,1"
+                                                                    Margin="8,0,0,0">
+                                                                <TextBlock Text="{Binding Category, Converter={StaticResource RiskLabelConverter}}"
+                                                                           Foreground="{Binding Category, Converter={StaticResource RiskBrushConverter}}"
+                                                                           FontSize="10"
+                                                                           FontWeight="SemiBold" />
+                                                            </Border>
+                                                        </Grid>
+                                                        <TextBlock Grid.Row="1"
+                                                                   Text="{Binding Value}"
+                                                                   FontFamily="{StaticResource MonoFontFamily}"
+                                                                   FontSize="11"
+                                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                                   TextWrapping="Wrap"
+                                                                   Margin="0,3,0,0" />
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+
+                                <!-- Before / After Diff List -->
+                                <StackPanel Visibility="{Binding Inspector.IsDiffTab, Converter={StaticResource BoolToVisConverter}}">
+                                    <TextBlock Text="No metadata changes recorded."
+                                               FontSize="12"
+                                               Foreground="{StaticResource TextMutedBrush}"
+                                               Margin="4,12,0,0"
+                                               Visibility="{Binding Inspector.FilteredDiffEntries.Count, Converter={StaticResource ZeroIntToVisConverter}}" />
+
+                                    <ItemsControl ItemsSource="{Binding Inspector.FilteredDiffEntries}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{Binding ChangeKind, Converter={StaticResource DiffBgConverter}}"
+                                                        CornerRadius="7"
+                                                        Padding="10,7"
+                                                        Margin="0,0,0,6">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="18" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0"
+                                                                   Text="{Binding ChangeKind, Converter={StaticResource DiffPrefixConverter}}"
+                                                                   FontFamily="{StaticResource MonoFontFamily}"
+                                                                   FontSize="12.5"
+                                                                   FontWeight="Bold"
+                                                                   Foreground="{Binding ChangeKind, Converter={StaticResource DiffBrushConverter}}" />
+                                                        <StackPanel Grid.Column="1">
+                                                            <TextBlock FontFamily="{StaticResource MonoFontFamily}"
+                                                                       FontSize="11.5"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="{Binding ChangeKind, Converter={StaticResource DiffBrushConverter}}"
+                                                                       TextWrapping="Wrap">
+                                                                <Run Text="{Binding Group, Mode=OneWay}" /><Run Text=":" /><Run Text="{Binding Key, Mode=OneWay}" />
+                                                            </TextBlock>
+                                                            <TextBlock Text="{Binding BeforeValue}"
+                                                                       FontFamily="{StaticResource MonoFontFamily}"
+                                                                       FontSize="11"
+                                                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                                                       TextWrapping="Wrap"
+                                                                       Margin="0,2,0,0"
+                                                                       Visibility="{Binding BeforeValue, Converter={StaticResource NullToVisConverter}}" />
+                                                            <TextBlock Text="{Binding AfterValue, StringFormat=After: {0}}"
+                                                                       FontFamily="{StaticResource MonoFontFamily}"
+                                                                       FontSize="11"
+                                                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                                                       TextWrapping="Wrap"
+                                                                       Margin="0,2,0,0"
+                                                                       Visibility="{Binding AfterValue, Converter={StaticResource NullToVisConverter}}" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Grid>
+                        </ScrollViewer>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- ROW 3: BOTTOM ACTION FOOTER -->
+        <Border Grid.Row="3"
+                Background="{StaticResource SurfaceBgBrush}"
+                BorderBrush="{StaticResource BorderHairlineBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="20,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Button Grid.Column="0"
+                        Content="Cancel"
+                        Command="{Binding CleanAllCancelCommand}"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        IsEnabled="{Binding IsBusy}" />
+
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="16,0">
+                    <TextBlock Text="{Binding StatusSummary}"
+                               FontSize="12"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               TextTrimming="CharacterEllipsis" />
+                    <ProgressBar Height="3"
+                                 Margin="0,6,0,0"
+                                 Minimum="0"
+                                 Maximum="100"
+                                 Value="{Binding BatchProgressPercent}"
+                                 Background="#26262A"
+                                 Foreground="#D4D4D8"
+                                 BorderThickness="0"
+                                 Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisConverter}}" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                    <Button Content="Re-scan"
+                            Command="{Binding RescanAllCommand}"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Margin="0,0,8,0" />
+                    <Button Content="{Binding CleanButtonLabel}"
+                            Command="{Binding CleanAllCommand}"
+                            Style="{StaticResource PrimaryCtaButtonStyle}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ABOUT MODAL OVERLAY -->
+        <Grid Grid.Row="0"
+              Grid.RowSpan="4"
+              Panel.ZIndex="50"
+              Background="#B0000000"
+              Visibility="{Binding IsAboutOpen, Converter={StaticResource BoolToVisConverter}}">
+            <Border Width="460"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Background="{StaticResource SurfaceBgBrush}"
+                    BorderBrush="{StaticResource BorderControlBrush}"
+                    BorderThickness="1"
+                    CornerRadius="14"
+                    Padding="24">
+                <StackPanel>
+                    <Grid Margin="0,0,0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0"
+                                Width="32"
+                                Height="32"
+                                CornerRadius="8"
+                                Background="#252529"
+                                BorderBrush="#38383E"
+                                BorderThickness="1"
+                                Margin="0,0,12,0">
+                            <Path Data="M 8,9 L 21,9 L 9,21 L 22,21"
+                                  Stroke="{StaticResource TextPrimaryBrush}"
+                                  StrokeThickness="2"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round" />
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="ZeroTag"
+                                           FontSize="16"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextPrimaryBrush}" />
+                                <Border Background="{StaticResource ControlBgBrush}"
+                                        BorderBrush="{StaticResource BorderControlBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="5"
+                                        Padding="6,1"
+                                        Margin="8,0,0,0"
+                                        VerticalAlignment="Center">
+                                    <TextBlock Text="v1.0.0"
+                                               FontSize="10.5"
+                                               Foreground="{StaticResource TextSecondaryBrush}" />
+                                </Border>
+                            </StackPanel>
+                            <TextBlock Text="Local AI Provenance &amp; Metadata Sanitizer"
+                                       FontSize="12"
+                                       Foreground="{StaticResource TextMutedBrush}" />
+                        </StackPanel>
+                        <Button Grid.Column="2"
+                                Content="×"
+                                FontSize="16"
+                                Style="{StaticResource IconButtonStyle}"
+                                Command="{Binding CloseAboutCommand}"
+                                VerticalAlignment="Top" />
+                    </Grid>
+
+                    <TextBlock Text="ZeroTag strips AI provenance tags (C2PA/JUMBF, IPTC DigitalSourceType, prompt chunks), EXIF/GPS metadata, PDF &amp; Office hidden revisions, invisible Unicode watermarks, and Windows NTFS Zone.Identifier streams directly on your PC."
+                               FontSize="12.5"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,14" />
+
+                    <Border Background="#141416"
+                            BorderBrush="{StaticResource BorderHairlineBrush}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="14,12"
+                            Margin="0,0,0,18">
+                        <StackPanel>
+                            <TextBlock Text="• 100% offline — zero uploads, zero telemetry"
+                                       FontSize="12"
+                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                       Margin="0,0,0,5" />
+                            <TextBlock Text="• Originals are never modified or deleted"
+                                       FontSize="12"
+                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                       Margin="0,0,0,5" />
+                            <TextBlock Text="• Automatic post-clean verification scan &amp; diff"
+                                       FontSize="12"
+                                       Foreground="{StaticResource TextPrimaryBrush}" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border BorderBrush="{StaticResource BorderHairlineBrush}" BorderThickness="0,1,0,0" Padding="0,14,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0"
+                                       Text="MIT License · © 2026 SLVRHND-CMD"
+                                       FontSize="11.5"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       VerticalAlignment="Center" />
+                            <Button Grid.Column="1"
+                                    Content="Close"
+                                    Command="{Binding CloseAboutCommand}"
+                                    Style="{StaticResource PrimaryCtaButtonStyle}"
+                                    Padding="16,6" />
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

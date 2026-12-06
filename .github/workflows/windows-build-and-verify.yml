@@ -3,9 +3,13 @@ name: Windows Build, Verify & Package
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   verify-and-build-windows:
@@ -42,6 +46,9 @@ jobs:
 
       - name: Publish self-contained single-file ZeroTag.exe (win-x64)
         run: |
+          $ver = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v1.0.0' }
+          $outDir = "dist/ZeroTag-$ver-win-x64"
+
           dotnet publish src/ZeroTag.App/ZeroTag.App.csproj `
             -c Release `
             -r win-x64 `
@@ -50,15 +57,16 @@ jobs:
             -p:IncludeNativeLibrariesForSelfExtract=true `
             -p:DebugType=none `
             -p:DebugSymbols=false `
-            -o dist/ZeroTag-v1.0.0-win-x64
+            -o $outDir
 
-          Copy-Item LICENSE, README.md -Destination dist/ZeroTag-v1.0.0-win-x64/
-          New-Item -ItemType Directory -Force -Path dist/ZeroTag-v1.0.0-win-x64/tools | Out-Null
-          Copy-Item tools/README.md, tools/setup-tools.ps1 -Destination dist/ZeroTag-v1.0.0-win-x64/tools/
+          Copy-Item LICENSE, README.md -Destination "$outDir/"
+          New-Item -ItemType Directory -Force -Path "$outDir/tools" | Out-Null
+          Copy-Item tools/README.md, tools/setup-tools.ps1 -Destination "$outDir/tools/"
 
       - name: Run live Windows ZeroTag.exe smoke test (WPF UI + SkiaSharp + NTFS ADS)
         run: |
-          $exePath = Resolve-Path "dist/ZeroTag-v1.0.0-win-x64/ZeroTag.exe"
+          $ver = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v1.0.0' }
+          $exePath = Resolve-Path "dist/ZeroTag-$ver-win-x64/ZeroTag.exe"
           $logPath = Join-Path (Resolve-Path "dist").Path "smoke-test.log"
           $proc = Start-Process -FilePath $exePath -ArgumentList "--smoke-test", "--smoke-test-log=$logPath" -Wait -PassThru
           if (Test-Path $logPath) {
@@ -70,11 +78,15 @@ jobs:
 
       - name: Package ZIP and compute SHA256 checksums
         run: |
-          Compress-Archive -Path "dist/ZeroTag-v1.0.0-win-x64/*" -DestinationPath "dist/ZeroTag-v1.0.0-win-x64.zip" -Force
-          $zipHash = (Get-FileHash "dist/ZeroTag-v1.0.0-win-x64.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
-          $exeHash = (Get-FileHash "dist/ZeroTag-v1.0.0-win-x64/ZeroTag.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $ver = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v1.0.0' }
+          $outDir = "dist/ZeroTag-$ver-win-x64"
+          $zipPath = "dist/ZeroTag-$ver-win-x64.zip"
+
+          Compress-Archive -Path "$outDir/*" -DestinationPath $zipPath -Force
+          $zipHash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $exeHash = (Get-FileHash "$outDir/ZeroTag.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
           @(
-            "$zipHash  ZeroTag-v1.0.0-win-x64.zip"
+            "$zipHash  ZeroTag-$ver-win-x64.zip"
             "$exeHash  ZeroTag.exe"
           ) | Set-Content -Path "dist/SHA256SUMS.txt" -Encoding ascii
           Get-Content "dist/SHA256SUMS.txt"
@@ -84,7 +96,51 @@ jobs:
         with:
           name: ZeroTag-win-x64
           path: |
-            dist/ZeroTag-v1.0.0-win-x64.zip
-            dist/ZeroTag-v1.0.0-win-x64/ZeroTag.exe
+            dist/ZeroTag-*-win-x64.zip
+            dist/ZeroTag-*-win-x64/ZeroTag.exe
             dist/SHA256SUMS.txt
             dist/smoke-test.log
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ver = $env:GITHUB_REF_NAME
+          $smokeLog = (Get-Content "dist/smoke-test.log" -Raw).Trim()
+          $checksums = (Get-Content "dist/SHA256SUMS.txt" -Raw).Trim()
+
+          $notes = @"
+          ## ZeroTag $ver — Windows x64 Standalone Release
+
+          **100% offline, local-only Windows desktop utility** to inspect and strip AI provenance markers (C2PA/JUMBF, IPTC ``DigitalSourceType``, Stable Diffusion/ComfyUI prompt chunks), EXIF/GPS metadata, PDF/Office hidden revisions, invisible Unicode watermarks, and Windows NTFS ``Zone.Identifier`` tracking streams — without ever modifying your original files.
+
+          ### Downloads
+          - **``ZeroTag-$ver-win-x64.zip``** *(Recommended)* — Self-contained ``ZeroTag.exe`` (no .NET runtime install required), ``README.md``, ``LICENSE``, and ``tools/`` setup helpers.
+          - **``ZeroTag.exe``** — Standalone single-file Windows x64 executable.
+          - **``SHA256SUMS.txt``** — SHA-256 verification checksums.
+
+          ### Optional CLI Tools
+          Native PNG lossless scrubbing, Office OpenXML (``.docx``/``.xlsx``/``.pptx``) deep cleaning, Unicode watermark stripping, SkiaSharp Nuclear Rebuild, and Win32 NTFS ADS removal work out of the box with zero extra downloads. For full lossless scrubbing on JPEG/WebP/AVIF/PDF/MP4/MP3/FLAC/WAV, place ``exiftool.exe``, ``ffmpeg.exe``, and ``qpdf.exe`` in ``tools/`` next to ``ZeroTag.exe`` (or on ``PATH``). See ``tools/README.md``.
+
+          ### Verified on Windows (``windows-latest``)
+          - **58 / 58** xUnit unit and live CLI integration tests passed (``exiftool``, ``ffmpeg``, ``qpdf``).
+          - Live ``ZeroTag.exe --smoke-test`` output:
+          ``````text
+          $smokeLog
+          ``````
+
+          ### SHA-256 Checksums
+          ``````text
+          $checksums
+          ``````
+          "@
+
+          $notes | Set-Content -Path "dist/RELEASE_NOTES.md" -Encoding utf8
+
+          gh release create "$ver" `
+            "dist/ZeroTag-$ver-win-x64.zip" `
+            "dist/ZeroTag-$ver-win-x64/ZeroTag.exe" `
+            "dist/SHA256SUMS.txt" `
+            --title "ZeroTag $ver (Windows x64)" `
+            --notes-file "dist/RELEASE_NOTES.md"

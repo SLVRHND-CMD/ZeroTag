@@ -289,24 +289,24 @@ public sealed class SanitizationPipeline : ISanitizationPipeline
             return;
         }
 
-        var stagingPath = outputPath + ".qpdf.tmp";
+        var stagingPath = outputPath + ".exif.tmp";
         try
         {
-            var qpdfArgs = QpdfCommandBuilder.BuildDeepCleanArgs(sourcePath, stagingPath);
-            var qpdfRes = await _processRunner.RunAsync(qpdf, qpdfArgs, TimeSpan.FromMinutes(2), cancellationToken).ConfigureAwait(false);
-            if (qpdfRes.TimedOut || (qpdfRes.ExitCode != 0 && qpdfRes.ExitCode != 3) || !File.Exists(stagingPath))
-            {
-                throw new InvalidOperationException($"QPDF failed while flattening PDF: {qpdfRes.StandardError.Trim()}");
-            }
-
-            var exifArgs = ExifToolCommandBuilder.BuildPdfMetadataStripArgs(stagingPath, outputPath);
+            var exifArgs = ExifToolCommandBuilder.BuildPdfMetadataStripArgs(sourcePath, stagingPath);
             var exifRes = await _processRunner.RunAsync(exifTool, exifArgs, TimeSpan.FromMinutes(2), cancellationToken).ConfigureAwait(false);
-            if (exifRes.TimedOut || exifRes.ExitCode != 0 || !File.Exists(outputPath))
+            if (exifRes.TimedOut || exifRes.ExitCode != 0 || !File.Exists(stagingPath))
             {
-                throw new InvalidOperationException($"ExifTool failed after QPDF rewrite: {exifRes.StandardError.Trim()}");
+                throw new InvalidOperationException($"ExifTool failed while scrubbing PDF: {exifRes.StandardError.Trim()}");
             }
 
-            actions.Add("Flattened PDF incremental save history via QPDF and stripped remaining PDF metadata via ExifTool");
+            var qpdfArgs = QpdfCommandBuilder.BuildDeepCleanArgs(stagingPath, outputPath);
+            var qpdfRes = await _processRunner.RunAsync(qpdf, qpdfArgs, TimeSpan.FromMinutes(2), cancellationToken).ConfigureAwait(false);
+            if (qpdfRes.TimedOut || (qpdfRes.ExitCode != 0 && qpdfRes.ExitCode != 3) || !File.Exists(outputPath))
+            {
+                throw new InvalidOperationException($"QPDF failed after ExifTool scrub: {qpdfRes.StandardError.Trim()}");
+            }
+
+            actions.Add("Stripped PDF Info/XMP metadata via ExifTool and flattened incremental revisions via QPDF");
         }
         finally
         {

@@ -51,26 +51,34 @@ public sealed class CompositeMetadataInspector : IMetadataInspector
 
         var fields = new List<MetadataField>();
         var notices = new List<string>();
-
         var ext = Path.GetExtension(fullPath).ToLowerInvariant();
+        var exifToolRan = false;
 
         switch (category)
         {
             case FileCategory.Image:
-                if (ext == ".png")
+                IReadOnlyList<MetadataField> nativeImageFields = ext switch
                 {
-                    fields.AddRange(await _pngInspector.InspectAsync(fullPath, cancellationToken).ConfigureAwait(false));
-                }
-                else if (ext is ".jpg" or ".jpeg")
+                    ".png" => await _pngInspector.InspectAsync(fullPath, cancellationToken).ConfigureAwait(false),
+                    ".jpg" or ".jpeg" => await _jpegInspector.InspectAsync(fullPath, cancellationToken).ConfigureAwait(false),
+                    ".webp" or ".avif" or ".heic" or ".heif" => await _mediaInspector.InspectAsync(fullPath, cancellationToken).ConfigureAwait(false),
+                    _ => []
+                };
+
+                var (exifFields, ran) = await _exifToolInspector.InspectDetailedAsync(fullPath, cancellationToken).ConfigureAwait(false);
+                exifToolRan = ran;
+
+                foreach (var nf in nativeImageFields)
                 {
-                    fields.AddRange(await _jpegInspector.InspectAsync(fullPath, cancellationToken).ConfigureAwait(false));
-                }
-                else if (ext is ".webp" or ".avif" or ".heic" or ".heif")
-                {
-                    fields.AddRange(await _mediaInspector.InspectAsync(fullPath, cancellationToken).ConfigureAwait(false));
+                    if (exifToolRan && IsOpaqueExifOrIptcBlobSummary(nf))
+                    {
+                        // ExifTool already inspects inside APP1/EXIF/IPTC/eXIf, avoiding false-positives when only Orientation is preserved.
+                        continue;
+                    }
+                    fields.Add(nf);
                 }
 
-                fields.AddRange(await _exifToolInspector.InspectAsync(fullPath, cancellationToken).ConfigureAwait(false));
+                fields.AddRange(exifFields);
                 break;
 
             case FileCategory.Pdf:
@@ -117,6 +125,11 @@ public sealed class CompositeMetadataInspector : IMetadataInspector
             detectedRisks,
             notices);
     }
+
+    private static bool IsOpaqueExifOrIptcBlobSummary(MetadataField field) =>
+        (field.Group == "EXIF" && field.Key is "APP1" or "WebP:EXIF") ||
+        (field.Group == "IPTC" && field.Key == "APP13") ||
+        (field.Group == "PNG" && field.Key == "eXIf");
 
     private static IReadOnlyList<MetadataField> DeduplicateFields(IEnumerable<MetadataField> rawFields)
     {

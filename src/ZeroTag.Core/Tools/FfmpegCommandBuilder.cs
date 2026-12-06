@@ -41,6 +41,13 @@ public static class FfmpegCommandBuilder
             args.Add("-movflags");
             args.Add("+faststart");
         }
+        else if (ext.Equals(".mp3", StringComparison.OrdinalIgnoreCase))
+        {
+            args.Add("-id3v2_version");
+            args.Add("0");
+            args.Add("-write_id3v1");
+            args.Add("0");
+        }
 
         args.Add(outputPath);
         return args;

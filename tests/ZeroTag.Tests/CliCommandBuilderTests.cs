@@ -39,6 +39,11 @@ public sealed class CliCommandBuilderTests
         Assert.Contains("-movflags", args);
         Assert.Contains("+faststart", args);
         Assert.Equal("/out/clip (final).mp4", args[^1]);
+
+        var mp3Args = FfmpegCommandBuilder.BuildLosslessStripArgs("/in/song.mp3", "/out/song.mp3");
+        Assert.Contains("-id3v2_version", mp3Args);
+        Assert.Contains("0", mp3Args);
+        Assert.Contains("-write_id3v1", mp3Args);
     }
 
     [Fact]

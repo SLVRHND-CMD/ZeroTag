@@ -1,14 +1,21 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using ZeroTag.Core.Models;
 using ZeroTag.Core.Tools;
 
 namespace ZeroTag.Core.Inspection;
 
 /// <summary>
-/// Queries the local exiftool CLI (when present in tools/) to surface comprehensive EXIF/XMP/IPTC/C2PA fields.
+/// Queries the local exiftool CLI (when present in tools/) to surface comprehensive EXIF/XMP/IPTC/C2PA fields
+/// while filtering out non-identifying structural bitstream and codec headers.
 /// </summary>
-public sealed class ExifToolInspector
+public sealed partial class ExifToolInspector
 {
+    private static readonly HashSet<string> IgnoredGroups = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "System", "File", "Composite", "JFIF", "MPEG", "FLAC", "ExifTool"
+    };
+
     private static readonly HashSet<string> IgnoredKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         "SourceFile", "ExifToolVersion", "FileName", "Directory", "FileSize",
@@ -16,8 +23,45 @@ public sealed class ExifToolInspector
         "FileType", "FileTypeExtension", "MIMEType", "ImageWidth", "ImageHeight",
         "BitDepth", "ColorType", "Compression", "Filter", "Interlace",
         "EncodingProcess", "BitsPerSample", "ColorComponents", "YCbCrSubSampling",
-        "Megapixels", "ImageSize"
+        "Megapixels", "ImageSize", "ExifByteOrder", "SRGBRendering",
+        "SignificantBits", "PhysicalPixelDimensions", "BackgroundColor",
+        "Transparency", "Palette", "PixelScale",
+        "PixelsPerUnitX", "PixelsPerUnitY", "PixelUnits",
+        "PDFVersion", "Linearized", "PageCount", "TaggedPDF", "PageMode", "PageLayout",
+        "WebP_Flags", "VP8Version", "HorizontalScale", "VerticalScale",
+        "Encoding", "NumChannels", "SampleRate", "AvgBytesPerSec",
+        "XResolution", "YResolution", "ResolutionUnit", "YCbCrPositioning",
+        "Gamma", "WhitePointX", "WhitePointY", "RedX", "RedY", "GreenX", "GreenY", "BlueX", "BlueY"
     };
+
+    private static readonly HashSet<string> QuickTimeStructuralKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "MajorBrand", "MinorVersion", "CompatibleBrands", "MovieHeaderVersion",
+        "TimeScale", "Duration", "PreferredRate", "PreferredVolume",
+        "MatrixStructure", "PreviewTime", "PreviewDuration", "PosterTime",
+        "SelectionTime", "SelectionDuration", "CurrentTime", "NextTrackID",
+        "HandlerType", "HandlerVendorID", "HandlerDescription", "Free",
+        "MediaDataSize", "MediaDataOffset", "MediaData", "MovieDataSize",
+        "MovieDataOffset", "Rotation", "TrackHeaderVersion", "TrackID",
+        "TrackDuration", "TrackLayer", "TrackVolume", "Unknown_edts",
+        "MediaHeaderVersion", "MediaTimeScale", "MediaDuration", "MediaLanguageCode",
+        "GraphicsMode", "OpColor", "CompressorID", "SourceImageWidth",
+        "SourceImageHeight", "AVCConfiguration", "PixelAspectRatio", "BufferSize",
+        "MaxBitrate", "AverageBitrate", "VideoFrameRate", "SyncSampleTable",
+        "CompositionTimeToSample", "SampleToChunk", "SampleSizes", "ChunkOffset",
+        "Balance", "AudioFormat", "AudioChannels", "AudioBitsPerSample",
+        "AudioSampleRate", "Unknown_esds", "TimeToSampleTable",
+        "SampleGroupDescription", "SampleToGroup"
+    };
+
+    private static readonly HashSet<string> ZeroedTimestampKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CreateDate", "ModifyDate", "TrackCreateDate", "TrackModifyDate",
+        "MediaCreateDate", "MediaModifyDate"
+    };
+
+    [GeneratedRegex(@"^Track\d+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex TrackGroupRegex();
 
     private readonly IExternalToolLocator _toolLocator;
     private readonly IProcessRunner _processRunner;
@@ -32,10 +76,18 @@ public sealed class ExifToolInspector
         string filePath,
         CancellationToken cancellationToken = default)
     {
+        var (fields, _) = await InspectDetailedAsync(filePath, cancellationToken).ConfigureAwait(false);
+        return fields;
+    }
+
+    public async Task<(IReadOnlyList<MetadataField> Fields, bool ExifToolExecuted)> InspectDetailedAsync(
+        string filePath,
+        CancellationToken cancellationToken = default)
+    {
         var exifToolPath = _toolLocator.ResolveToolPath("exiftool");
         if (exifToolPath is null)
         {
-            return [];
+            return ([], false);
         }
 
         var args = ExifToolCommandBuilder.BuildInspectArgs(filePath);
@@ -43,7 +95,7 @@ public sealed class ExifToolInspector
         try
         {
             result = await _processRunner
-                .RunAsync(exifToolPath, args, TimeSpan.FromSeconds(30), cancellationToken)
+                .RunAsync(exifToolPath, args, TimeSpan.FromSeconds(10), cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -52,15 +104,15 @@ public sealed class ExifToolInspector
         }
         catch (Exception)
         {
-            return [];
+            return ([], false);
         }
 
         if (result.ExitCode != 0 || result.TimedOut || string.IsNullOrWhiteSpace(result.StandardOutput))
         {
-            return [];
+            return ([], false);
         }
 
-        return ParseJsonOutput(result.StandardOutput);
+        return (ParseJsonOutput(result.StandardOutput), true);
     }
 
     public static IReadOnlyList<MetadataField> ParseJsonOutput(string json)
@@ -92,19 +144,13 @@ public sealed class ExifToolInspector
                 var group = colonIdx > 0 ? rawName[..colonIdx] : "Metadata";
                 var key = colonIdx > 0 ? rawName[(colonIdx + 1)..] : rawName;
 
-                if (group.Equals("System", StringComparison.OrdinalIgnoreCase) ||
-                    IgnoredKeys.Contains(key))
-                {
-                    continue;
-                }
-
                 var value = prop.Value.ValueKind switch
                 {
                     JsonValueKind.String => prop.Value.GetString() ?? string.Empty,
                     _ => prop.Value.GetRawText()
                 };
 
-                if (string.IsNullOrWhiteSpace(value))
+                if (ShouldIgnoreTag(group, key, value))
                 {
                     continue;
                 }
@@ -120,5 +166,40 @@ public sealed class ExifToolInspector
         {
             return [];
         }
+    }
+
+    private static bool ShouldIgnoreTag(string group, string key, string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return true;
+        }
+
+        if (IgnoredGroups.Contains(group) || IgnoredKeys.Contains(key))
+        {
+            return true;
+        }
+
+        if ((group.Equals("QuickTime", StringComparison.OrdinalIgnoreCase) || TrackGroupRegex().IsMatch(group)) &&
+            QuickTimeStructuralKeys.Contains(key))
+        {
+            return true;
+        }
+
+        if (ZeroedTimestampKeys.Contains(key) &&
+            (value == "0000:00:00 00:00:00" || value.StartsWith("0000:00:00", StringComparison.Ordinal)))
+        {
+            return true;
+        }
+
+        if (group.Equals("Vorbis", StringComparison.OrdinalIgnoreCase) &&
+            key.Equals("Vendor", StringComparison.OrdinalIgnoreCase) &&
+            (value.Equals("ffmpeg", StringComparison.OrdinalIgnoreCase) ||
+             value.StartsWith("reference libFLAC", StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        return false;
     }
 }

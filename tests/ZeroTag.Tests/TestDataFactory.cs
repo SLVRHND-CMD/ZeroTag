@@ -106,7 +106,17 @@ internal static class TestDataFactory
 
         if (includeApp11C2pa)
         {
-            WriteJpegSegment(ms, 0xEB, "JP\0\0jumbc2pa.claimGenerator=Midjourney"u8.ToArray());
+            var jumbPayload = "c2pa.claimGenerator=Midjourney"u8.ToArray();
+            using var app11 = new MemoryStream();
+            app11.Write("JP"u8);
+            Span<byte> xtAndBox = stackalloc byte[14];
+            BinaryPrimitives.WriteUInt16BigEndian(xtAndBox[..2], 1); // En: box instance
+            BinaryPrimitives.WriteUInt32BigEndian(xtAndBox.Slice(2, 4), 1); // Z: packet sequence
+            BinaryPrimitives.WriteUInt32BigEndian(xtAndBox.Slice(6, 4), (uint)(8 + jumbPayload.Length)); // LBox
+            "jumb"u8.CopyTo(xtAndBox.Slice(10, 4));
+            app11.Write(xtAndBox);
+            app11.Write(jumbPayload);
+            WriteJpegSegment(ms, 0xEB, app11.ToArray());
         }
 
         if (includeCommentPrompt)

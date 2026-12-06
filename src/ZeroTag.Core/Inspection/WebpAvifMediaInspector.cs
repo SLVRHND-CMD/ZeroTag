@@ -145,7 +145,7 @@ public sealed class WebpAvifMediaInspector
         while (offset + 8 <= span.Length)
         {
             ulong boxSize = BinaryPrimitives.ReadUInt32BigEndian(span.Slice(offset, 4));
-            var boxType = Encoding.ASCII.GetString(span.Slice(offset + 4, 4));
+            var boxType = Encoding.Latin1.GetString(span.Slice(offset + 4, 4));
             var headerSize = 8;
 
             if (boxSize == 1)
@@ -206,7 +206,7 @@ public sealed class WebpAvifMediaInspector
                     // FullBox has 4-byte version+flags before nested boxes
                     WalkIsoBoxes(payload[4..], depth + 1, fields);
                     break;
-                case "©too" or "©cmt" or "©art" or "desc":
+                case "©too" or "©cmt" or "©art" or "©ART" or "©nam" or "desc":
                     var text = ExtractPrintableAscii(payload);
                     if (!string.IsNullOrWhiteSpace(text))
                     {
@@ -300,7 +300,9 @@ public sealed class WebpAvifMediaInspector
 
         var vendor = Encoding.UTF8.GetString(payload.Slice(pos, (int)vendorLen));
         pos += (int)vendorLen;
-        if (!string.IsNullOrWhiteSpace(vendor))
+        if (!string.IsNullOrWhiteSpace(vendor) &&
+            !vendor.Equals("ffmpeg", StringComparison.OrdinalIgnoreCase) &&
+            !vendor.StartsWith("reference libFLAC", StringComparison.OrdinalIgnoreCase))
         {
             fields.Add(new MetadataField("FLAC", "Vendor", vendor, RiskClassifier.Classify("FLAC", "Vendor", vendor), "FlacNative"));
         }

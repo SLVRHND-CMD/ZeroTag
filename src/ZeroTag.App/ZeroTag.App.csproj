@@ -9,6 +9,12 @@
     <Nullable>enable</Nullable>
     <RootNamespace>ZeroTag.App</RootNamespace>
     <AssemblyName>ZeroTag</AssemblyName>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Product>ZeroTag</Product>
+    <Company>SLVRHND-CMD</Company>
+    <Description>Offline local-only AI provenance and metadata sanitizer</Description>
   </PropertyGroup>
 
   <ItemGroup>

@@ -105,19 +105,52 @@ public sealed class InspectorAndProcessRunnerTests
     {
         var runner = new ProcessRunner();
 
+        if (OperatingSystem.IsWindows())
+        {
+            var scriptPath = Path.Combine(Path.GetTempPath(), $"ZeroTag_ArgTest_{Guid.NewGuid():N}.ps1");
+            await File.WriteAllTextAsync(scriptPath, "param($a, $b)\nWrite-Output \"$a $b\"\n");
+            try
+            {
+                var literalResult = await runner.RunAsync(
+                    "powershell.exe",
+                    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath, "$(whoami)", "; rm -rf /tmp/fake"]);
+                Assert.Equal(0, literalResult.ExitCode);
+                Assert.False(literalResult.TimedOut);
+                Assert.Equal("$(whoami) ; rm -rf /tmp/fake", literalResult.StandardOutput.Trim());
+            }
+            finally
+            {
+                if (File.Exists(scriptPath))
+                {
+                    File.Delete(scriptPath);
+                }
+            }
+
+            var failResult = await runner.RunAsync("cmd.exe", ["/c", "exit", "7"]);
+            Assert.Equal(7, failResult.ExitCode);
+
+            var timeoutResult = await runner.RunAsync("ping.exe", ["-n", "6", "127.0.0.1"], timeout: TimeSpan.FromMilliseconds(250));
+            Assert.True(timeoutResult.TimedOut);
+
+            using var winCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => runner.RunAsync("ping.exe", ["-n", "6", "127.0.0.1"], cancellationToken: winCts.Token));
+            return;
+        }
+
         // 1. Shell-metacharacter literal preservation (never interpreted by /bin/sh)
-        var literalResult = await runner.RunAsync("/bin/echo", ["$(whoami)", "; rm -rf /tmp/fake"]);
-        Assert.Equal(0, literalResult.ExitCode);
-        Assert.False(literalResult.TimedOut);
-        Assert.Equal("$(whoami) ; rm -rf /tmp/fake", literalResult.StandardOutput.Trim());
+        var linuxLiteral = await runner.RunAsync("/bin/echo", ["$(whoami)", "; rm -rf /tmp/fake"]);
+        Assert.Equal(0, linuxLiteral.ExitCode);
+        Assert.False(linuxLiteral.TimedOut);
+        Assert.Equal("$(whoami) ; rm -rf /tmp/fake", linuxLiteral.StandardOutput.Trim());
 
         // 2. Non-zero exit code
-        var failResult = await runner.RunAsync("/bin/false", []);
-        Assert.NotEqual(0, failResult.ExitCode);
+        var linuxFail = await runner.RunAsync("/bin/false", []);
+        Assert.NotEqual(0, linuxFail.ExitCode);
 
         // 3. Timeout kills process cleanly
-        var timeoutResult = await runner.RunAsync("/bin/sleep", ["5"], timeout: TimeSpan.FromMilliseconds(100));
-        Assert.True(timeoutResult.TimedOut);
+        var linuxTimeout = await runner.RunAsync("/bin/sleep", ["5"], timeout: TimeSpan.FromMilliseconds(100));
+        Assert.True(linuxTimeout.TimedOut);
 
         // 4. CancellationToken cancels promptly
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));

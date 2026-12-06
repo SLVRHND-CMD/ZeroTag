@@ -1,0 +1,90 @@
+name: Windows Build, Verify & Package
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  verify-and-build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Install Windows CLI tools (exiftool, ffmpeg, qpdf)
+        run: |
+          choco install exiftool ffmpeg qpdf -y --no-progress
+          "$env:ChocolateyInstall\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Verify CLI tools on PATH
+        run: |
+          Write-Host "exiftool: $(exiftool -ver)"
+          ffmpeg -version | Select-Object -First 2
+          qpdf --version | Select-Object -First 2
+
+      - name: Restore and build solution (Release)
+        run: dotnet build ZeroTag.sln --configuration Release
+
+      - name: Run full xUnit test suite on Windows
+        run: dotnet test ZeroTag.sln --configuration Release --no-build --verbosity normal
+
+      - name: Publish self-contained single-file ZeroTag.exe (win-x64)
+        run: |
+          dotnet publish src/ZeroTag.App/ZeroTag.App.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:DebugType=none `
+            -p:DebugSymbols=false `
+            -o dist/ZeroTag-v1.0.0-win-x64
+
+          Copy-Item LICENSE, README.md -Destination dist/ZeroTag-v1.0.0-win-x64/
+          New-Item -ItemType Directory -Force -Path dist/ZeroTag-v1.0.0-win-x64/tools | Out-Null
+          Copy-Item tools/README.md, tools/setup-tools.ps1 -Destination dist/ZeroTag-v1.0.0-win-x64/tools/
+
+      - name: Run live Windows ZeroTag.exe smoke test (WPF UI + SkiaSharp + NTFS ADS)
+        run: |
+          $exePath = Resolve-Path "dist/ZeroTag-v1.0.0-win-x64/ZeroTag.exe"
+          $logPath = Join-Path (Resolve-Path "dist").Path "smoke-test.log"
+          $proc = Start-Process -FilePath $exePath -ArgumentList "--smoke-test", "--smoke-test-log=$logPath" -Wait -PassThru
+          if (Test-Path $logPath) {
+            Get-Content $logPath
+          }
+          if ($proc.ExitCode -ne 0) {
+            throw "ZeroTag.exe --smoke-test failed with exit code $($proc.ExitCode)"
+          }
+
+      - name: Package ZIP and compute SHA256 checksums
+        run: |
+          Compress-Archive -Path "dist/ZeroTag-v1.0.0-win-x64/*" -DestinationPath "dist/ZeroTag-v1.0.0-win-x64.zip" -Force
+          $zipHash = (Get-FileHash "dist/ZeroTag-v1.0.0-win-x64.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $exeHash = (Get-FileHash "dist/ZeroTag-v1.0.0-win-x64/ZeroTag.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          @(
+            "$zipHash  ZeroTag-v1.0.0-win-x64.zip"
+            "$exeHash  ZeroTag.exe"
+          ) | Set-Content -Path "dist/SHA256SUMS.txt" -Encoding ascii
+          Get-Content "dist/SHA256SUMS.txt"
+
+      - name: Upload verified Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZeroTag-win-x64
+          path: |
+            dist/ZeroTag-v1.0.0-win-x64.zip
+            dist/ZeroTag-v1.0.0-win-x64/ZeroTag.exe
+            dist/SHA256SUMS.txt
+            dist/smoke-test.log
